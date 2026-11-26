@@ -1,6 +1,6 @@
 project ('gnome-boxes',
          ['vala', 'c'],
-         version: '50.0',
+         version: '50.1',
          license: 'LGPLv2+',
          meson_version: '>= 0.59.0',
 )
