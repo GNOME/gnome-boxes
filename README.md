@@ -50,4 +50,4 @@ If you forget about something important, we will probably ask.
 
 ### References
 
-* [GNOME Boxes](https://gnomeboxes.org)
+* [GNOME Boxes](https://useboxes.org)
