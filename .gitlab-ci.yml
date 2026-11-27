@@ -12,6 +12,7 @@ stages:
 - deploy
 
 flatpak:
+    image: "quay.io/gnome_infrastructure/gnome-runtime-images:gnome-51"
     variables:
         MANIFEST_PATH: "build-aux/flatpak/org.gnome.BoxesDevel.json"
         FLATPAK_MODULE: "gnome-boxes"
