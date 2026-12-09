@@ -68,6 +68,40 @@ private class Boxes.Downloader : GLib.Object {
     }
 
     /**
+     * Creates a private directory to stage a download in.
+     *
+     * We stage in /var/tmp rather than /tmp because installer media can be
+     * several gigabytes and /tmp is tmpfs on most systems, see #1105. But
+     * /var/tmp is world-writable, and we used to build a predictable name in
+     * it out of the cache basename, so any other local user could pre-create
+     * that path and make our download fail. mkdtemp() gives us a unique 0700
+     * directory instead, which nobody else can write into.
+     */
+    private static File create_tmp_dir () throws GLib.Error {
+        string? tmp_dir_path = GLib.DirUtils.mkdtemp (GLib.Path.build_filename ("/var/tmp",
+                                                                                "gnome-boxes-XXXXXX"));
+        if (tmp_dir_path == null)
+            throw new GLib.IOError.FAILED ("Failed to create a temporary directory in /var/tmp: %s",
+                                           GLib.strerror (GLib.errno));
+
+        return File.new_for_path (tmp_dir_path);
+    }
+
+    private static void cleanup_tmp_dir (File tmp_dir) {
+        try {
+            var enumerator = tmp_dir.enumerate_children (FileAttribute.STANDARD_NAME,
+                                                         FileQueryInfoFlags.NOFOLLOW_SYMLINKS);
+            FileInfo info;
+            while ((info = enumerator.next_file ()) != null)
+                tmp_dir.get_child (info.get_name ()).delete ();
+
+            tmp_dir.delete ();
+        } catch (GLib.Error error) {
+            debug ("Failed to remove temporary directory '%s': %s", tmp_dir.get_path (), error.message);
+        }
+    }
+
+    /**
      * Downloads the given file.
      *
      * @param remote_file The remote file to download.
@@ -94,11 +128,8 @@ private class Boxes.Downloader : GLib.Object {
         if (cached_file != null)
             return cached_file;
 
-        var splited_path = cached_path.split ("/");
-        var tmp_name = splited_path[splited_path.length - 1] + "-XXXXXX";
-
-        var tmp_file_path = GLib.Path.build_filename ("/var/tmp", tmp_name);
-        var tmp_file = GLib.File.new_for_path (tmp_file_path);
+        var tmp_dir = create_tmp_dir ();
+        var tmp_file = tmp_dir.get_child (GLib.Path.get_basename (cached_path));
         debug ("Downloading '%s'...", uri);
         download = new Download (remote_file, tmp_file, progress);
         downloads.set (uri, download);
@@ -108,16 +139,18 @@ private class Boxes.Downloader : GLib.Object {
                 yield download_from_http (download, cancellable);
             else
                 yield download_from_filesystem (download, cancellable);
+
+            cached_file = GLib.File.new_for_path (cached_path);
+            tmp_file.move (cached_file, FileCopyFlags.NONE, cancellable);
         } catch (GLib.Error error) {
             download_failed (download, error);
 
             throw error;
         } finally {
             downloads.remove (uri);
+            cleanup_tmp_dir (tmp_dir);
         }
 
-        cached_file = GLib.File.new_for_path (cached_path);
-        tmp_file.move (cached_file, FileCopyFlags.NONE, cancellable);
         download.cached_file = cached_file;
 
         debug ("Downloaded '%s' and it's now locally available at '%s'.", uri, cached_path);
